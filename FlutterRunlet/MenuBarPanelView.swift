@@ -22,7 +22,7 @@ struct MenuBarPanelView: View {
                 SessionBrand()
                 Spacer(minLength: 4)
                 if let session { RecoveryRetryButton(session: session) }
-                SessionStatusLabel(session: session, hasDemo: presentation.selection != nil, showsActionStatus: true)
+                SessionStatusLabel(session: session, hasDemo: presentation.selection != nil, showsFeedback: true)
                 SessionSettingsButton(open: openSettings)
             }
             .padding(.horizontal, 15)
@@ -36,7 +36,6 @@ struct MenuBarPanelView: View {
                 RunConfigurationControls(session: session, demoConfiguration: presentation.selection?.configuration, runDemo: run)
                 DeviceSelectionControls(session: session, demoDevice: presentation.selection?.device)
                 BrowserControls(session: session)
-                SessionFeedbackView(session: session)
                 if let session, session.status != .restoringEnvironment {
                     let showsQuickRetry = session.status == .recoveryFailed && session.recoveryAction == .retry
                     RecoveryDetails(session: session, showMessage: !showsQuickRetry, showRetry: !showsQuickRetry)

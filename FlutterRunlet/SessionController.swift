@@ -183,6 +183,12 @@ final class SessionController {
         case nil: return nil
         }
     }
+    var statusFeedback: SessionFeedback? {
+        switch status {
+        case .idle, .ready, .running: feedback ?? runningActionStatus
+        default: nil
+        }
+    }
     private(set) var isHotOperationPending = false
     var canHotOperate: Bool {
         canStop && vmConnected && !isHotOperationPending && debug?.supportsRestart == true
@@ -1438,10 +1444,6 @@ final class SessionController {
                 )
             }
         }
-    }
-
-    func dismissFeedback() {
-        feedback = nil
     }
 
     func clearLogs() {

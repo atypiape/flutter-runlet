@@ -59,35 +59,31 @@ struct MainWindowView: View {
     }
 
     private var sessionDetails: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                statusLine
-                if let session {
-                    if session.status != .restoringEnvironment, let action = session.recoveryAction {
-                        if session.status == .recoveryFailed, action == .retry {
-                            RecoveryRetryButton(session: session)
-                        } else {
-                            Button(action: session.performRecoveryAction) { Text(action.title) }
-                                .interactivePointer()
-                                .disabled(!session.canPerformRecoveryAction)
-                        }
-                    }
-                    if session.sdkIssue != nil, let openFlutterSettings {
-                        Button("Open Flutter Settings", action: openFlutterSettings)
+        HStack(spacing: 10) {
+            statusLine
+            if let session {
+                if session.status != .restoringEnvironment, let action = session.recoveryAction {
+                    if session.status == .recoveryFailed, action == .retry {
+                        RecoveryRetryButton(session: session)
+                    } else {
+                        Button(action: session.performRecoveryAction) { Text(action.title) }
                             .interactivePointer()
+                            .disabled(!session.canPerformRecoveryAction)
                     }
                 }
+                if session.sdkIssue != nil, let openFlutterSettings {
+                    Button("Open Flutter Settings", action: openFlutterSettings)
+                        .interactivePointer()
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(statusIsError ? palette.errorSurface : palette.toolbar, in: .rect(cornerRadius: 7))
-            .overlay(alignment: .bottom) {
-                if let session, session.status.showsLaunchProgress || session.isRefreshingWithoutDevice { LaunchProgressBar() }
-            }
-            .clipShape(.rect(cornerRadius: 7))
-
-            SessionFeedbackView(session: session)
         }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32)
+        .background(statusIsError ? palette.errorSurface : palette.toolbar, in: .rect(cornerRadius: 7))
+        .overlay(alignment: .bottom) {
+            if let session, session.status.showsLaunchProgress || session.isRefreshingWithoutDevice { LaunchProgressBar() }
+        }
+        .clipShape(.rect(cornerRadius: 7))
     }
 
     private var statusIsError: Bool {
@@ -106,7 +102,7 @@ struct MainWindowView: View {
             .foregroundStyle(statusIsError ? palette.error : (message == Self.projectPrompt ? palette.accent : palette.secondary))
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityValue(Text(verbatim: session?.runningActionStatus?.detail.map { locale.appString($0) } ?? ""))
+            .accessibilityValue(Text(verbatim: session?.statusFeedback?.detail.map { locale.appString($0) } ?? ""))
             .help(statusHelp(latest))
     }
 
@@ -120,9 +116,10 @@ struct MainWindowView: View {
         }
         if session.status.showsLaunchProgress || session.status == .running ||
             session.status == .connectionInterrupted || session.status == .stopping {
-            return session.debugStatusMessage ?? session.runningActionStatus?.title ?? session.status.title
+            return session.debugStatusMessage ?? session.statusFeedback?.title ?? session.status.title
         }
         if let failure = session.recoveryFailure { return failure.message }
+        if let feedback = session.statusFeedback { return feedback.title }
         if let issue = session.displayMessage, issue != LocalizedStringResource("Select a debug device") {
             return session.configurationIsStale && !session.choices.isEmpty ? "Configuration Out of Date · \(issue)" : issue
         }
@@ -134,7 +131,7 @@ struct MainWindowView: View {
     private func statusHelp(_ latest: String) -> String {
         guard let session else { return latest }
         var messages = [latest]
-        if let detail = session.runningActionStatus?.detail { messages.append(locale.appString(detail)) }
+        if let detail = session.statusFeedback?.detail { messages.append(locale.appString(detail)) }
         if let record = session.recovery, session.status != .restoringEnvironment {
             messages.append("\(record.projectPath) · \(record.taskLabel)")
         }
@@ -848,18 +845,18 @@ struct SessionStatusLabel: View {
 
     let session: SessionController?
     let hasDemo: Bool
-    var showsActionStatus = false
+    var showsFeedback = false
 
     private var status: SessionStatus { session?.status ?? (hasDemo ? .ready : .idle) }
 
-    private var actionStatus: SessionFeedback? { showsActionStatus ? session?.runningActionStatus : nil }
+    private var feedback: SessionFeedback? { showsFeedback ? session?.statusFeedback : nil }
 
-    var actionStatusTitle: LocalizedStringResource? { actionStatus?.title }
+    var feedbackTitle: LocalizedStringResource? { feedback?.title }
 
     private var helpText: String {
         if let recovery = session?.recoveryMessage { return locale.appString(recovery) }
-        let title = locale.appString(actionStatusTitle ?? status.title)
-        return actionStatus?.detail.map { title + "\n" + locale.appString($0) } ?? title
+        let title = locale.appString(feedbackTitle ?? status.title)
+        return feedback?.detail.map { title + "\n" + locale.appString($0) } ?? title
     }
 
     var body: some View {
@@ -872,17 +869,17 @@ struct SessionStatusLabel: View {
         }
         HStack(spacing: 6) {
             Circle().fill(colors.foreground).frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(actionStatusTitle ?? shortTitle(status)).font(RunletType.localized(locale, size: 11, medium: true))
+            Text(feedbackTitle ?? shortTitle(status)).font(RunletType.localized(locale, size: 11, medium: true))
                 .lineLimit(1)
-                .fixedSize(horizontal: actionStatusTitle == nil, vertical: true)
+                .fixedSize(horizontal: feedbackTitle == nil, vertical: true)
         }
         .foregroundStyle(colors.foreground)
         .padding(.horizontal, 8)
         .frame(height: 22)
         .background(colors.surface, in: Capsule())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(actionStatusTitle ?? status.title))
-        .accessibilityValue(Text((session?.recoveryMessage ?? actionStatus?.detail).map { locale.appString($0) } ?? ""))
+        .accessibilityLabel(Text(feedbackTitle ?? status.title))
+        .accessibilityValue(Text((session?.recoveryMessage ?? feedback?.detail).map { locale.appString($0) } ?? ""))
         .help(Text(verbatim: helpText))
     }
 
@@ -1075,29 +1072,6 @@ struct DebugControls: View {
         .buttonStyle(RunletButtonStyle(surface: .field, radius: 7))
         .accessibilityLabel(Text(accessibilityTitle))
         .disabled(session?.canPerformDebugAction(action) != true)
-    }
-}
-
-struct SessionFeedbackView: View {
-    let session: SessionController?
-
-    var body: some View {
-        if let session, let feedback = session.feedback {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(feedback.title).fontWeight(.semibold)
-                    if let detail = feedback.detail {
-                        Text(detail)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
-                Button("Dismiss", action: session.dismissFeedback)
-                    .buttonStyle(.bordered)
-                    .interactivePointer()
-            }
-        }
     }
 }
 

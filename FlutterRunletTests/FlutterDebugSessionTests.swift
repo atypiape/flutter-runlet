@@ -468,6 +468,8 @@ final class FlutterDebugSessionTests: XCTestCase {
         XCTAssertTrue(session.performDebugAction(.run))
         XCTAssertFalse(session.performDebugAction(.run))
         do {
+            let mainWindow = MainWindowView(presentation: .empty, session: session, run: {}, openSettings: nil)
+            let menuStatus = SessionStatusLabel(session: session, hasDemo: false, showsFeedback: true)
             try await eventually { session.canHotOperate }
             XCTAssertTrue(session.canPerformDebugAction(.run))
             XCTAssertTrue(session.performDebugAction(.reload))
@@ -481,13 +483,13 @@ final class FlutterDebugSessionTests: XCTestCase {
             XCTAssertEqual(reload.appID, "current")
             XCTAssertEqual(reload.fullRestart, false)
             try reply(fixture, to: reload.id, number: 1, code: 0)
-            try await eventually { session.feedback.map { self.chinese.appString($0.title) } == "已热重载" }
+            try await eventually { self.chinese.appString(mainWindow.statusMessage) == "已热重载" }
             XCTAssertTrue(session.canHotOperate)
             let preferences = try XCTUnwrap(UserDefaults(suiteName: "FlutterRunletTests.Feedback.\(UUID().uuidString)"))
             let language = AppLanguageSettings(defaults: preferences)
             defer { preferences.removeObject(forKey: AppLanguageSettings.preferenceKey) }
             language.selection = .simplifiedChinese
-            let title = try XCTUnwrap(session.feedback?.title)
+            let title = try XCTUnwrap(menuStatus.feedbackTitle)
             let selectedID = session.selectedID
             let logs = session.logs
             XCTAssertEqual(language.locale.appString(title), "已热重载")
@@ -497,33 +499,35 @@ final class FlutterDebugSessionTests: XCTestCase {
             XCTAssertEqual(session.logs, logs)
             XCTAssertTrue(session.vmConnected)
             XCTAssertTrue(session.canStop)
-            session.dismissFeedback()
 
             XCTAssertTrue(session.performDebugAction(.restart))
+            XCTAssertNil(menuStatus.feedbackTitle)
+            XCTAssertEqual(mainWindow.statusMessage, SessionStatus.running.title)
             try await fixture.waitFor("command-2")
             let restart = try request(fixture, number: 2)
             XCTAssertEqual(restart.appID, reload.appID)
             XCTAssertEqual(restart.fullRestart, true)
             XCTAssertNotEqual(restart.id, reload.id)
             try reply(fixture, to: restart.id, number: 2, code: 1)
-            try await eventually { session.feedback.map { self.chinese.appString($0.title) } == "热重启未完成" }
-            let failure = try XCTUnwrap(session.feedback)
+            try await eventually { self.chinese.appString(mainWindow.statusMessage) == "热重启未完成" }
+            let failure = try XCTUnwrap(session.statusFeedback)
             let detail = try XCTUnwrap(failure.detail)
             XCTAssertEqual(language.locale.appString(failure.title), "Hot Restart Incomplete")
             XCTAssertEqual(language.locale.appString(detail), "Flutter returned error code 1. To stop and start the debug session again, choose Run and confirm.")
             language.selection = .simplifiedChinese
-            XCTAssertEqual(language.locale.appString(failure.title), "热重启未完成")
+            XCTAssertEqual(menuStatus.feedbackTitle.map { language.locale.appString($0) }, "热重启未完成")
             XCTAssertEqual(language.locale.appString(detail), "Flutter 返回错误码 1。如需停止并重新启动调试会话，请选择「运行」并确认。")
             XCTAssertTrue(session.vmConnected)
-            session.dismissFeedback()
 
             XCTAssertTrue(session.performDebugAction(.reload))
             try await fixture.waitFor("command-3")
             try await eventually { clock.hasSleeper(.seconds(30)) }
             clock.advance(by: .seconds(30))
-            try await eventually { session.feedback.map { self.chinese.appString($0.title) } == "热重载未完成" }
+            try await eventually { self.chinese.appString(mainWindow.statusMessage) == "热重载未完成" }
             XCTAssertTrue(session.canStop)
             XCTAssertTrue(session.performDebugAction(.stop))
+            XCTAssertEqual(mainWindow.statusMessage, SessionStatus.stopping.title)
+            XCTAssertNil(menuStatus.feedbackTitle)
             XCTAssertFalse(session.performDebugAction(.stop))
             await session.waitUntilIdle()
             XCTAssertNil(session.feedback)
@@ -594,16 +598,16 @@ final class FlutterDebugSessionTests: XCTestCase {
             pollsUntilReplacement.withLock { $0 = 4 }
             try reply(fixture, to: next.id, number: 2, code: 0)
             let mainWindow = MainWindowView(presentation: .empty, session: session, run: {}, openSettings: nil)
-            let menuStatus = SessionStatusLabel(session: session, hasDemo: false, showsActionStatus: true)
+            let menuStatus = SessionStatusLabel(session: session, hasDemo: false, showsFeedback: true)
             try await eventually { !session.isHotOperationPending }
             XCTAssertEqual(chinese.appString(mainWindow.statusMessage), "已热重启")
-            XCTAssertEqual(menuStatus.actionStatusTitle.map { chinese.appString($0) }, "已热重启")
-            XCTAssertEqual(menuStatus.actionStatusTitle.map { Locale(identifier: "en").appString($0) }, "Hot Restart Completed")
+            XCTAssertEqual(menuStatus.feedbackTitle.map { chinese.appString($0) }, "已热重启")
+            XCTAssertEqual(menuStatus.feedbackTitle.map { Locale(identifier: "en").appString($0) }, "Hot Restart Completed")
             XCTAssertNil(session.feedback)
             XCTAssertTrue(session.canHotOperate)
 
             XCTAssertTrue(session.performDebugAction(.reload))
-            XCTAssertNil(menuStatus.actionStatusTitle)
+            XCTAssertNil(menuStatus.feedbackTitle)
             XCTAssertEqual(mainWindow.statusMessage, SessionStatus.running.title)
             try await fixture.waitFor("command-3")
             let reload = try request(fixture, number: 3)
@@ -612,7 +616,7 @@ final class FlutterDebugSessionTests: XCTestCase {
 
             XCTAssertTrue(session.performDebugAction(.stop))
             await session.waitUntilIdle()
-            XCTAssertNil(menuStatus.actionStatusTitle)
+            XCTAssertNil(menuStatus.feedbackTitle)
         } catch {
             session.stop()
             await session.waitUntilIdle()
@@ -847,7 +851,6 @@ final class FlutterDebugSessionTests: XCTestCase {
             session.openBrowser(.inspector)
             try await eventually { opened.count == 2 }
             XCTAssertEqual(opened[0], opened[1])
-            session.dismissFeedback()
             session.openBrowser(.devTools)
             XCTAssertEqual(opened.map(\.path), ["/inspector", "/inspector", "/"])
             XCTAssertEqual(opened.map(\.port), [9123, 9123, 9123])
@@ -905,9 +908,9 @@ final class FlutterDebugSessionTests: XCTestCase {
             try await eventually { opened.count == 1 }
             XCTAssertEqual(opened.first?.path, "/")
             let mainWindow = MainWindowView(presentation: .empty, session: session, run: {}, openSettings: nil)
-            let menuStatus = SessionStatusLabel(session: session, hasDemo: false, showsActionStatus: true)
+            let menuStatus = SessionStatusLabel(session: session, hasDemo: false, showsFeedback: true)
             XCTAssertEqual(chinese.appString(mainWindow.statusMessage), "请选择 Inspector")
-            XCTAssertEqual(menuStatus.actionStatusTitle.map { Locale(identifier: "en").appString($0) },
+            XCTAssertEqual(menuStatus.feedbackTitle.map { Locale(identifier: "en").appString($0) },
                            "Select Inspector")
             XCTAssertEqual(session.runningActionStatus?.detail.map { chinese.appString($0) }, "已打开当前会话的 DevTools。")
             XCTAssertNil(session.feedback)
